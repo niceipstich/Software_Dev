@@ -1,0 +1,23 @@
+# config.toml - every setting the tool reads (spec section 14)
+
+[model]
+# which runner talks to the model: "local" = Ollama on this machine, "sdk" = Claude Agent SDK
+mode = "local"
+# model tag given to Ollama; "qwen3" is the tag used in the Ollama tool-calling docs, change it to any tool-capable model you pulled
+name = "qwen3"
+# 0 = the model gives its most repeatable answer
+temperature = 0.0
+# the agent loop stops after this many model calls (guards against endless loops)
+max_turns = 15
+
+[security]
+# False = no line of RTL source is ever put in a prompt (only tool facts are)
+allow_snippets = false
+
+[run]
+# an interface answer below this confidence goes to the human review list
+review_threshold = 0.8
+# folder where per-module answers are cached between runs
+cache_dir = ".nice_cache"
+# folder that holds the policy text files the agent can look up
+policy_dir = "policy"
