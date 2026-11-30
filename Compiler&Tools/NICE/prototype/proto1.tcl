@@ -1,11 +1,11 @@
-module mod1 {
+module -clk clk1 mod1 {
     Interface ifce1 {
         port a -direction input -width 4
         port b -direction output -width 4
     }
 }
 
-module mod2 {
+module -clk clk2 mod2 {
     Interface ifce2 {
         port b -direction output -width 4
         port a -direction input -width 4        
@@ -39,4 +39,6 @@ module Design {
             connect ifce3 -expose_as
         }
     }
+
+    group grp -children {A B}     
 }
