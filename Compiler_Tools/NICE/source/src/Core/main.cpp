@@ -1,67 +1,44 @@
-int main() {
-    Modules mods;
+#include <memory>
+#include "IR.h"
+#include "Reader.h"
 
-    Module mod1;
-    mod1.name = "mod1";
-    Interface ifce1;
-    ifce1.name = "ifce1";
-    ifce1.ports = {make_port("a", Direction::Input, 4), make_port("b", Direction::Output, 4)};
-    mod1.interfaces.push_back(ifce1);
-    mods.add(mod1);
-
-    Module mod2;
-    mod2.name = "mod2";
-    Interface ifce2;
-    ifce2.name = "ifce2";
-    ifce2.ports = {make_port("b", Direction::Output, 4), make_port("a", Direction::Input, 4)};
-    Interface ifce3;
-    ifce3.name = "ifce3";
-    ifce3.ports = {make_port("c", Direction::Output, 4)};
-    ifce3.ports[0].default_value = 0;
-    mod2.interfaces = {ifce2, ifce3};
-    mods.add(mod2);
-
-    Module design;
-    design.name = TOP_MODULE_NAME;
-    design.interfaces.push_back(ifce3);
-    design.net_names.push_back({"mod1.ifce1.a", "mod2.ifce2.AWWR", {}});
-
-    Instance a;
-    a.name = "A";
-    a.module = "mod1";
-    a.connectivity.push_back({"ifce1", "ifce2", ConnectKind::Net, {}});
-    Instance b;
-    b.name = "B";
-    b.module = "mod2";
-    b.connectivity.push_back({"ifce1", "ifce2", ConnectKind::Net, {}});
-    b.connectivity.push_back({"ifce3", "", ConnectKind::Expose, {}});
-    design.instances = {a, b};
-    mods.add(design);
-
-    // A second "mod1" must be rejected.
-    Module dup;
-    dup.name = "mod1";
-    std::cout << "duplicate module rejected: " << (mods.add(dup) == nullptr ? "yes" : "NO") << "\n\n";
-
-    for (const auto& m : mods.all()) {
-        std::cout << "module " << m.name << "\n";
-        for (const auto& i : m.interfaces) {
-            std::cout << "  interface " << i.name << "\n";
-            for (const auto& p : i.ports)
-                std::cout << "    port " << p.name << " "
-                          << (p.direction == Direction::Input ? "input" : "output")
-                          << " width " << p.width
-                          << (p.default_value ? " (has default)" : "") << "\n";
-        }
-        for (const auto& n : m.net_names)
-            std::cout << "  netName " << n.port << " -> " << n.netname << "\n";
-        for (const auto& inst : m.instances) {
-            std::cout << "  instance " << inst.module << " " << inst.name << "\n";
-            for (const auto& c : inst.connectivity)
-                std::cout << "    connect " << c.src
-                          << (c.kind == ConnectKind::Net ? " " + c.dst + " -net" : " -expose_as")
-                          << "\n";
-        }
+// usage: design [--reader hand|tcl|tclpkg] [-L <pkg dir>]... [file.tcl]
+//   default           : ReaderHand        (hand-written parser)
+//   --reader tcl      : ReaderTcl         (plain Tcl interpreter)
+//   --reader tclpkg   : ReaderTclPackage  (Tcl_Init + package require; use -L for package dirs)
+// The Tcl readers are only available when compiled with -DUSE_TCL (and linked with -ltcl8.6).
+int main(int argc, char** argv) {
+    std::string path = "proto1.tcl", which = "hand";
+    std::vector<std::string> pkg_dirs;
+    for (int i = 1; i < argc; ++i) {
+        std::string a = argv[i];
+        if (a == "--reader" && i + 1 < argc) which = argv[++i];
+        else if (a == "-L" && i + 1 < argc) pkg_dirs.push_back(argv[++i]);
+        else path = a;
     }
-    return 0;
+    Modules mods;
+    try {
+        std::unique_ptr<Reader> reader;
+        if (which == "hand") {
+            reader = std::make_unique<ReaderHand>(mods);
+#ifdef USE_TCL
+        } else if (which == "tcl") {
+            reader = std::make_unique<ReaderTcl>(mods);
+        } else if (which == "tclpkg") {
+            auto r = std::make_unique<ReaderTclPackage>(mods);
+            for (const auto& d : pkg_dirs) r->add_package_path(d);
+            reader = std::move(r);
+#endif
+        } else {
+            throw std::runtime_error("unknown or unavailable reader '" + which + "' (hand, or tcl|tclpkg with -DUSE_TCL)");
+        }
+        reader->read_file(path);
+    } catch (const std::exception& e) {
+        std::cerr << path << ": " << e.what() << "\n";
+        return 1;
+    }
+    auto errors = validate(mods);
+    for (const auto& e : errors) std::cerr << "error: " << e << "\n";
+    dump(mods, std::cout);
+    return errors.empty() ? 0 : 2;
 }

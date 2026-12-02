@@ -1,9 +1,0 @@
-# versions used when these files were tested (Python 3.13); pin your own after choosing
-pyslang==12.2.0
-ollama==0.6.3
-claude-agent-sdk==0.2.172
-pydantic==2.13.5
-jinja2==3.1.6
-networkx==3.7
-typer==0.29.2
-pytest

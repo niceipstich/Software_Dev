@@ -1,92 +1,106 @@
-// C++17 port of the Python connectivity data model.
-// Build: g++ -std=c++17 -Wall -Wextra -o design design.cpp
-
+// IR data model + the callback API that the reader calls.
+// Build: g++ -std=c++17 -Wall -Wextra -o design main.cpp IR.cpp Reader.cpp
+#pragma once
+#include <cstdint>
+#include <cctype>
 #include <iostream>
 #include <map>
+#include <optional>
 #include <set>
 #include <stdexcept>
 #include <string>
 #include <vector>
 
-typedef int UNEVALUATED_WIDTH = -1;  // used to indicate that a port width has not been evaluated yet
+constexpr int UNEVALUATED_WIDTH = -1;  // port width not evaluated yet
 
 // ---- Reserved keywords (add the rest here) ----
 static const std::set<std::string> RESERVED_KEYWORDS = {
-    "module",
-    "Design",
-    "instance",
-    "connectivity",
-    "connect",
-    "Interface",
-    "port",
-    "InterfaceNet",
-    "PortNet",
+    "module", "Design", "instance", "connectivity", "connect", "Interface",
+    "port", "InterfaceNet", "PortNet", "param", "group", "set","param"
 };
 
-enum class Direction {
-	Input,
-	Output
+enum class Direction { Input, Output };
+enum class ConnectType { Net, Expose };
+
+struct Port {
+    std::string name;
+    Direction direction = Direction::Input;
+    int width = UNEVALUATED_WIDTH;
+    std::optional<uint64_t> default_value;
 };
 
-/*enum class ConnectType {
-    Net,
-    Expose  
-};*/
+struct PortNet { std::string name; std::vector<Port> ports; };
+struct InterfaceNet { std::string name; std::vector<Port> ports; };
 
-class PortNet {
+struct Interface {
     std::string name;
     std::vector<Port> ports;
 };
 
-class Interface {
+struct Param {
     std::string name;
-    std::vector<Port> ports;
+    std::optional<std::string> default_value;  // "set param1" has none
 };
 
-class InterfaceNet {
-    std::string name;
-    std::vector<Port> ports;
+struct Connect {
+    std::string src;   // interface name
+    std::string dst;   // interface name (Net) or exposed alias (Expose)
+    ConnectType type = ConnectType::Net;
 };
 
-/*class Connect {
-    std::string src;  // interface name
-    std::string dst;  // interface name
-    ConnectType type;
-};*/
+struct Module;  // forward
 
-// 'Design' is just a Module named "Design" (as in the Python, where
-// module() builds a plain Module for it), so no separate subclass is needed.
-class Module {
+struct Instance {
+    std::string name;
+    Module* parent_module = nullptr;  // the module this is an instance of
+    Module* owner = nullptr;          // the module that contains this instance
+    std::map<std::string, std::string> params;  // param name -> value
+    std::vector<Connect> connectivity;
+};
+
+struct Group {
+    std::string name;
+    std::vector<std::string> children;  // instance names
+};
+
+// 'Design' is just a Module named "Design".
+struct Module {
     std::string name;
     std::string proto_name;
+    std::vector<Param> params;
     std::map<std::string, Interface> interfaces;
-    std::vector<Connect> connectivity;  // used by Design
+    std::vector<Instance> instances;
+    std::vector<Group> groups;
 };
 
-class Design : public Module {	
-	std::unordered_map<std::string, Instance> design_connection; // maps port name to instance name
-};
+using Modules = std::map<std::string, Module>;  // references stay valid
 
-Module* find_parent(std::string parent_name) {
-	// This function should return a pointer to the parent module based on the parent_name.
-	// For now, we will return nullptr as a placeholder.
-	return nullptr;
-}
-
-class Instance {
-	std::string name;
-	Module* parent_module;
-	std::unordered_map<std::string, std::string> inst_connections;  // maps port name to net name
-	Instance(std::string parent_name) : parent_module(find_parent(parent_name)) {}
-	Module* owner;  // pointer to the module that owns this instance
-};
-using Modules = std::map<std::string, Module>;
-
-class Spec {
-	std::string name;
-	Modules basic_design_spec;
+struct Spec {
+    std::string name;
+    Modules basic_design_spec;
     Modules full_design_spec;
 };
 
+// ===================== Callbacks =====================
+// The reader never touches the IR directly; it only calls these.
+// They throw std::runtime_error on bad input.
 
+Module& make_module(Modules& mods, const std::string& name);
+Module& make_design(Modules& mods);                       // module named "Design"
+void       make_param(Module& mod, const std::string& name,
+    const std::optional<std::string>& default_value);
+Interface& make_interface(Module& mod, const std::string& name);
+void       make_port(Interface& ifce, const std::string& name, Direction dir,
+    int width, const std::optional<uint64_t>& default_value);
+Instance& make_instance(Modules& mods, Module& owner,
+    const std::string& module_name, const std::string& inst_name);
+void       set_instance_param(Instance& inst, const std::string& name, const std::string& value);
+void       make_connect(Instance& inst, const std::string& src, const std::string& dst);
+void       make_expose(Instance& inst, const std::string& src, const std::string& alias);
+void       make_group(Module& mod, const std::string& name,
+    const std::vector<std::string>& children);
 
+// ===================== Helpers =====================
+const Interface* find_interface(const Modules& mods, const std::string& name);
+std::vector<std::string> validate(const Modules& mods);  // empty == valid
+void dump(const Modules& mods, std::ostream& os);
