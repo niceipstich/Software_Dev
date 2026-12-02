@@ -1,0 +1,4 @@
+pyslang
+pydantic
+networkx
+ollama   # only needed for a real model; not needed with --fake

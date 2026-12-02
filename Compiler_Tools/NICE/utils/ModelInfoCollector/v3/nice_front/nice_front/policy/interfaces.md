@@ -1,0 +1,3 @@
+- A handshake interface has data, valid and ready ports that share one prefix.
+- Ports with the same prefix before the first underscore are one candidate interface.
+- clk and reset ports belong to no interface; leave them ungrouped.

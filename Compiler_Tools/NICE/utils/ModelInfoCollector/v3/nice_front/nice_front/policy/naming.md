@@ -1,0 +1,3 @@
+Prefixes such as s_ and m_ (slave and master), in_ and out_, tx_ and rx_ only suggest which side of a handshake a port is on. The direction of each port always comes from get_ports, never from the name.
+
+Two ports with the same prefix are not always one interface. A prefix such as cfg_ can cover several unrelated ports; if the ports do not form valid/ready/data or a bus channel, lower the confidence and explain why in the evidence.
