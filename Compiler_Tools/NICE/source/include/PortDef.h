@@ -15,7 +15,7 @@ class SliceRange {
 
 class Slice {
 	SliceRange slice_range;
-		size;
+	Width width;
 }
 
 class PortDef {
