@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Compiler designs: CFG, DFG, HLD and LLD</title>
+<meta name="claude:search" content="Interactive reference with colored flow diagrams for five compilers in an AI stack: AI compiler, NoC compiler, host compiler, device kernel compiler and driver JIT. Each tab shows the compiler's control flow, data flow, high-level design and low-level design.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);--bg:#f6f7f9;--fg:#1b1f27;--mut:#5d6675;--card:#fff;--line:#dde1e8;--in:#e9ecf1;--dec:#fff1cf;--decl:#b7791f;--out:#dcf3e1;--outl:#2f855a}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#14171c;--fg:#e8eaee;--mut:#9aa3b2;--card:#1d2128;--line:#303642;--in:#2a303a;--dec:#3d3320;--decl:#e0a93a;--out:#1f3a2a;--outl:#58c48a}}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:1000px;margin:0 auto;padding:20px 16px 48px}
+h1{font-size:22px;margin:0 0 4px}p.s{color:var(--mut);margin:0 0 16px}
+nav{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:16px}
+nav button{border:1px solid var(--line);background:var(--card);color:var(--fg);padding:8px 12px;border-radius:8px;font:inherit;cursor:pointer;border-left:5px solid var(--c)}
+nav button[aria-selected=true]{background:var(--c);color:#fff}
+nav button:focus-visible{outline:2px solid var(--fg);outline-offset:2px}
+section{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:14px;border-top:4px solid var(--c)}
+h2{font-size:16px;margin:0 0 4px;color:var(--c)}h3{font-size:13px;margin:12px 0 6px;color:var(--mut);font-weight:600}
+.flow{display:flex;flex-wrap:wrap;gap:6px 22px;align-items:stretch}
+.b{position:relative;padding:6px 10px;border-radius:6px;background:var(--in);border-left:4px solid var(--mut);font-size:13px}
+.b:not(:last-child)::after{content:"\2192";position:absolute;right:-17px;top:50%;transform:translateY(-50%);color:var(--mut)}
+.b.p{background:color-mix(in srgb,var(--c) 16%,var(--card));border-left-color:var(--c)}
+.b.d{background:var(--dec);border-left-color:var(--decl);border-radius:14px}
+.b.o{background:var(--out);border-left-color:var(--outl)}
+.l{font-size:12px;color:var(--mut);margin:8px 0 3px}
+ul{margin:0;padding-left:18px}li{margin:3px 0;font-size:14px}
+.g{display:grid;grid-template-columns:1fr 1fr;gap:14px}@media(max-width:700px){.g{grid-template-columns:1fr}}
+.k{font-size:12px;color:var(--mut);margin-top:10px}
+.k i{display:inline-block;width:10px;height:10px;border-radius:2px;margin:0 4px 0 10px;vertical-align:middle}
+code{font-size:12.5px}
+</style></head><body><main>
+<h1>Compiler designs for the AI stack</h1>
+<p class="s">Five compilers from your document. Each tab: architecture, control flow (CFG), data flow (DFG), high-level design, low-level design.</p>
+<nav id="nav" role="tablist"></nav><div id="v"></div>
+<p class="k">Legend:<i style="background:var(--in)"></i>data / input<i style="background:var(--c,#6d4fc2)"></i>pass or stage<i style="background:var(--decl)"></i>decision<i style="background:var(--outl)"></i>output.
+CFG here means the compiler's own execution flow (loops, branches, retries). DFG means how its IR and artifacts flow between stages. Details of proprietary tools are generic.</p>
+</main>
+<script>
+const C=[
+{n:"1 AI compiler",c:"#6d4fc2",t:"XLA, TVM, TT-Forge, torch.compile style. Model graph in; host code, device kernels and NoC config out.",
+a:["i:Model (PyTorch, ONNX, JAX)|p:Frontend importer|p:Graph IR passes|p:Parallelism planner|p:Tensor and loop IR|p:Hardware-aware IR|p:Codegen|o:Host code + kernels + NoC config"],
+f:[["Driver",["i:compile(model)|p:Capture graph|d:Capture ok?|p:Split at graph break, host fallback|p:Build pass pipeline"]],
+["Graph pass manager (fixpoint loop)",["p:Run next pass|d:IR changed?|p:Re-run pipeline (loop back)|p:Verify IR|o:Frozen graph"]],
+["Tile search",["p:Enumerate tile sizes|d:Fits SRAM?|p:Score with cost model|d:Budget left?|o:Best schedule"]],
+["Shapes",["d:Dynamic shapes?|p:Bucket, symbolic dims or recompile guard|o:Specialized graph"]]],
+d:[["Main data path",["i:Model + weights|p:Graph IR (shapes, dtype, layout)|p:Fused graph|p:Sharded graph per core group|p:Loop IR (tiles, buffers)|p:HW IR (matmul, vector, DMA ops)|o:Artifacts"]],
+["Side inputs",["i:Hardware model (SRAM, engines, NoC)|p:Cost model + auto-tuner|p:Feeds fusion, sharding, tiling"]],
+["Weights",["i:Constants|p:Fold + re-layout + quantize|o:Binary blob"]]],
+h:["Layered IRs: graph, tensor/loop, hardware. Each lowers to the next.","Pass manager with a verifier after each pass, so failures point at one pass.","Planner and tiler are driven by one cost model plus a hardware description, so retargeting means a new description.","Outputs three separate artifacts: host glue, device kernels, NoC/DMA config.","Typically built on MLIR; LLVM is reached only after lowering to loops."],
+l:["<code>Node{op, inputs, shape, dtype, layout, attrs}</code>; <code>Graph</code> in topological order with use-lists.","Pass interface: <code>bool run(Graph&amp;)</code> returning changed. Rewrites are pattern based (match, check single-use, replace).","Shape inference: one function per op. Broadcast and matmul rules assert on mismatch.","Fusion: matmul + bias + relu when each intermediate has one user (as in your mini compiler).","Schedule struct: loop order, tile sizes, double-buffer flag, SRAM address. Cost is roughly max(compute time, transfer time).","Buffer planning: liveness intervals then interval coloring to reuse SRAM."]},
+{n:"1b NoC compiler",c:"#0f8a8a",t:"Usually a late stage inside the AI compiler. Tiled IR in; placement, routes, transfer schedule, buffers out.",
+a:["i:Tiled IR + topology model|p:Communication graph builder|p:Tile grouping|p:Placement on PEs|p:Route planner (unicast, multicast, reduce)|p:Deadlock and congestion check|p:Transfer scheduler|p:SRAM and buffer allocator|o:NoC program + DMA config"],
+f:[["Placement loop (annealing style)",["p:Initial placement|p:Perturb: swap or move group|p:Evaluate cost|d:Accept move?|d:Cold enough?|o:Placement map"]],
+["Routing",["p:Take next flow|d:Multicast or reduce?|p:Build tree|p:Shortest or dimension-order path|d:Link overloaded?|p:Rip up and reroute (loop back)"]],
+["Safety",["p:Build channel dependency graph|d:Cycle found?|p:Add virtual channel or reorder|o:Deadlock-free routes"]]],
+d:[["Main data path",["i:Tiled IR|p:Comm graph (src, dsts, bytes, kind)|p:Placement map|p:Route table (flow to links)|p:Link load map|p:Schedule (slots, barriers)|p:Buffer plan|o:Config blobs"]],
+["Side inputs",["i:Mesh size, link bandwidth, router buffers|p:Cost: bytes x hops + penalty on hottest link"]]],
+h:["Treats the chip as a graph: nodes are PEs and memory controllers, edges are links with bandwidth and latency.","Decides who places, who routes and when (compile time here; runtime arbitration is a different design).","Hotspots near memory controllers and reduction points drive the cost function.","Placement and routing are coupled: the loop re-routes after every large placement change.","Most chip-specific part; only the stage boundaries port between chips."],
+l:["<code>CommFlow{src, dsts[], bytes, kind: unicast|mcast|reduce, ready, deadline}</code>.","<code>Topology</code> graph with <code>Link{bw, latency, buffers}</code>; routing tables per router.","Placement: simulated annealing or ILP; cost = sum(bytes x hops) + lambda x max link load.","Multicast as rectangular regions or trees; reductions as trees with partial-sum buffers.","Deadlock check: cycle detection on the channel dependency graph.","Sync: semaphore or credit allocation per flow; double-buffer slots per consumer.","Emit per-core reader/writer arguments, multicast rectangles, DMA descriptors."]},
+{n:"2 Host compiler",c:"#c2571a",t:"Clang/LLVM or GCC. Compiles generated host glue plus app C++ into an x86 or ARM binary.",
+a:["i:C++ source + generated glue|p:Preprocessor|p:Lexer + parser|p:Semantic analysis|p:AST to LLVM IR|p:Optimizer|p:Instruction selection|p:Register allocation + scheduling|p:Assembler|p:Linker + runtime lib|o:Host binary"],
+f:[["Frontend",["p:Read token|d:Valid grammar?|p:Build AST node|d:Types ok?|p:Emit diagnostic or continue"]],
+["Optimizer",["p:Run function passes|d:Call site profitable to inline?|p:Inline and re-simplify|d:Any pass changed IR?|p:Repeat or finish"]],
+["Register allocation",["p:Build live intervals|d:Enough registers?|p:Split or spill|p:Rewrite and retry|o:Machine code"]]],
+d:[["Main data path",["i:Characters|p:Tokens|p:AST (typed)|p:SSA IR (def-use chains)|p:Optimized SSA|p:Machine IR (virtual regs)|p:Physical regs|o:Object file"]],
+["Analyses feeding passes",["p:Dominator tree|p:Loop info|p:Alias analysis|p:Scalar evolution|p:Profitability for inline, unroll, vectorize"]]],
+h:["Classic three-part split: frontend, middle end (SSA optimizer), backend.","Role in the AI flow: buffers, launches, token loops, tokenization, calls into runtime and driver.","Input is mostly generated C++ glue, so compile speed matters more than deep tuning.","Links against the runtime library; ABI must match the AI compiler's generated calls.","Needs no knowledge of tensors; kernels arrive as opaque images."],
+l:["<code>SourceManager</code>, <code>Token</code>, <code>Decl/Stmt/Expr</code> AST; <code>Sema</code> scope and type tables.","<code>Module &gt; Function &gt; BasicBlock &gt; Instruction</code> with use-def lists.","<code>PassManager</code> with cached analyses (DominatorTree, LoopInfo, SCEV) invalidated by passes that change IR.","Passes: mem2reg, inline, GVN, LICM, loop vectorize, DCE.","Backend: SelectionDAG or GlobalISel, <code>MachineFunction</code>, <code>MachineInstr</code>, greedy or linear-scan allocation.","Output <code>.o</code> files; linker resolves runtime symbols and applies relocations."]},
+{n:"3 Device kernel compiler",c:"#1f6fd1",t:"Compiles per-core kernels (reader, compute, writer) for the accelerator's own ISA. Often LLVM or GCC based (unverified for any specific vendor).",
+a:["i:Kernel source or IR per core role|p:Frontend (kernel C++ or DSL)|p:Device IR (LLVM or MLIR)|p:Intrinsic lowering|p:Optimizer (unroll, pipeline)|p:Resource check (SRAM, code size)|p:Device backend|p:Link with firmware|o:Per-core kernel images"],
+f:[["Resource loop",["p:Compile kernel|d:Code fits instruction memory?|p:Reduce unroll factor|d:Buffers fit SRAM?|p:Shrink tile or buffer count|o:Accepted image"]],
+["Per-role build",["d:Reader, compute or writer?|p:Select toolchain flags and intrinsics|p:Build one image per role|o:Image set"]],
+["Backend",["p:Select instructions|d:Spill needed?|p:Insert spill code|p:Encode|o:Object"]]],
+d:[["Main data path",["i:Kernel source + compile-time args|p:Device IR|p:Matrix, vector and DMA intrinsics over tile registers|p:Scheduled IR|p:Machine code|p:Linked ELF|o:Per-core image"]],
+["Side inputs",["i:ISA description + intrinsic table|i:Scratchpad map + linker script|p:Runtime args layout"]]],
+h:["Targets one core's ISA, with matrix, vector and data-movement engines.","Builds separate images for data-movement and compute roles when the chip needs them.","Kernel code is small but resource-tight: instruction memory and SRAM are hard limits.","Output is loaded directly by the runtime; no JIT needed.","Intrinsics are the contract with the AI compiler's hardware-aware IR."],
+l:["Target description (TableGen-style): registers, instruction formats, intrinsics, calling convention.","Register classes for tile or accumulator registers beside scalar registers.","Lowering of circular-buffer or FIFO operations to loads, stores and semaphore waits.","Software pipelining: overlap fetch, compute and store using double buffers.","Linker script places code, stack and static buffers at fixed scratchpad addresses.","Image header: entry point, compile-time args, runtime-arg slots, core role."]},
+{n:"4 Driver JIT (optional)",c:"#2f855a",t:"Vendor-proprietary; shown generically. Turns portable IR (like PTX) into final machine code at load time.",
+a:["i:Portable IR in the binary|p:Parse + verify|p:Light optimization|p:Target instruction selection|p:Register allocation|p:Scheduling|p:Encode|p:Cache|o:Final device code"],
+f:[["Load path",["p:Load module|d:Prebuilt code for this GPU?|p:Use it|d:JIT cache hit?|p:Load cached image|p:Compile now|p:Store in cache"]],
+["Compile",["p:Parse IR|d:Valid and supported version?|p:Optimize|p:Select, allocate, schedule|o:Machine code"]]],
+d:[["Main data path",["i:Portable IR text|p:Virtual-register IR|p:Target machine IR|p:Physical registers + schedule|p:Binary encoding|o:Module image + cache entry"]],
+["Cache key",["i:Hash of IR|i:GPU architecture|i:Driver version|p:Lookup or store"]]],
+h:["Lets one shipped binary run on future hardware by compiling at first load.","Runs inside the driver, so compile time shows up as startup latency.","Cache avoids repeat cost across runs.","Skipped entirely when the binary already holds code for the exact chip.","Internals are closed; treat the pipeline as a plausible model, not a spec."],
+l:["Cache entry: key = hash(IR, arch, driver version); value = compiled image.","IR parser and verifier reject unknown versions or features.","Target-specific selection tables map IR ops to the actual ISA.","Register allocator constrained by per-thread register limits (affects occupancy).","Instruction scheduler hides memory latency using hardware-specific latencies.","Encoder emits the final binary, which the driver loads."]}
+];
+const nav=document.getElementById("nav"),v=document.getElementById("v");
+const flow=s=>'<div class="flow">'+s.split("|").map(x=>`<div class="b ${x[0]}">${x.slice(2)}</div>`).join("")+'</div>';
+const rows=r=>r.map(([l,c])=>`<div class="l">${l}</div>`+c.map(flow).join("")).join("");
+function show(i){const k=C[i];v.style.setProperty("--c",k.c);document.documentElement.style.setProperty("--c",k.c);
+[...nav.children].forEach((b,j)=>b.setAttribute("aria-selected",j==i));
+v.innerHTML=`<section><h2>${k.n}</h2><div>${k.t}</div><h3>Architecture</h3>${k.a.map(flow).join("")}</section>
+<div class="g"><section><h2>CFG: control flow</h2>${rows(k.f)}</section><section><h2>DFG: data flow</h2>${rows(k.d)}</section></div>
+<div class="g"><section><h2>HLD</h2><ul>${k.h.map(x=>`<li>${x}</li>`).join("")}</ul></section><section><h2>LLD</h2><ul>${k.l.map(x=>`<li>${x}</li>`).join("")}</ul></section></div>`;
+try{location.hash="c"+(i+1)}catch(e){}}
+C.forEach((k,i)=>{const b=document.createElement("button");b.textContent=k.n;b.role="tab";b.style.setProperty("--c",k.c);b.onclick=()=>show(i);nav.appendChild(b)});
+const m=/^#c(\d)$/.exec(location.hash);show(m&&C[m[1]-1]?m[1]-1:0);
+</script></body></html>
